@@ -1,8 +1,6 @@
 name: Sync Letterboxd to Gist
 
 on:
-  schedule:
-    - cron: '8 0 * * *'
   workflow_dispatch:
 
 jobs:
@@ -27,3 +25,4 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GIST_TOKEN }}
           GIST_ID: ${{ secrets.GIST_ID }}
           RSS_URL: ${{ secrets.RSS_URL }}
+          CLOUDFLARE_DEPLOY_HOOK: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK }}

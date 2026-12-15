@@ -9,9 +9,9 @@ import re
 import subprocess
 import sys
 from datetime import date
-from http.client import HTTPException
+from http.client import HTTPException, HTTPSConnection
 from time import sleep
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -147,6 +147,23 @@ def read_gist_books(gist_id):
     return books
 
 
+def request_blog_deployment(hook):
+    url = urlsplit(hook)
+    if url.scheme != "https" or not url.hostname:
+        raise ValueError("expected an HTTPS deploy hook URL")
+
+    path = url.path or "/"
+    if url.query:
+        path += f"?{url.query}"
+    connection = HTTPSConnection(url.hostname, url.port, timeout=15)
+    try:
+        connection.request("POST", path)
+        with connection.getresponse() as response:
+            return response.status
+    finally:
+        connection.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", nargs="?", default="goodreads_library_export.csv")
@@ -204,6 +221,16 @@ def main():
         parser.exit(1, f"Goodreads sync failed: {error}\n")
 
     print(f"Published {len(books)} books to {GIST_FILENAME} in gist {args.gist_id}.")
+    hook = os.environ.get("CLOUDFLARE_DEPLOY_HOOK", "").strip()
+    if not hook:
+        return
+    try:
+        status = request_blog_deployment(hook)
+    except (OSError, HTTPException, ValueError):
+        parser.exit(1, "The gist was updated, but the deploy hook could not be called. Check Cloudflare before retrying.\n")
+    if not 200 <= status < 300:
+        parser.exit(1, f"The gist was updated, but the deploy hook returned HTTP {status}. Retry the deployment from Cloudflare.\n")
+    print("Cloudflare deployment requested.")
 
 
 if __name__ == "__main__":

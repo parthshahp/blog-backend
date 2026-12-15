@@ -132,8 +132,38 @@ async fn main() -> anyhow::Result<()> {
         .context("loading gist")?;
     info!(count = storage.movies.len(), "loaded movies from gist");
 
-    refresh_from_rss(&mut storage, &client, &rss_url).await?;
+    let count = refresh_from_rss(&mut storage, &client, &rss_url).await?;
+    if count > 0 {
+        request_blog_deployment()
+            .await
+            .context("movies were saved; retry the deployment from Cloudflare if needed")?;
+    }
 
+    Ok(())
+}
+
+async fn request_blog_deployment() -> anyhow::Result<()> {
+    let Ok(hook) = env::var("CLOUDFLARE_DEPLOY_HOOK") else {
+        return Ok(());
+    };
+    if hook.trim().is_empty() {
+        return Ok(());
+    }
+    let client = Client::builder()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(15))
+        .build()?;
+    let response = client
+        .post(hook.trim())
+        .send()
+        .await
+        .map_err(|error| error.without_url())
+        .context("calling the Cloudflare deploy hook")?;
+    if !response.status().is_success() {
+        anyhow::bail!("Cloudflare deploy hook returned HTTP {}", response.status());
+    }
+    info!("Cloudflare deployment requested");
     Ok(())
 }
 
